@@ -1,0 +1,152 @@
+You’ve heard of Attention, the mechanism behind GPT that predicts each word by scanning everything before it, left to right. It works, but in 2018 Google asked a question: what if reading in one direction isn’t enough to truly understand language?
+
+That question gave birth to BERT, whose bidirectional lens and Masked Language Modelling quietly rewired how AI reads, and this is the story of how.
+
+Left-to-right language modeling
+GPT is trained on a simple objective: predict the next word given everything that came before it. That’s the whole job. Take the sentence, “The cat sat on the ___
+
+The model reads right to left: The, cat, sat, on, the, and guess what comes next: mat.
+
+
+Repeats this billions of times, and something remarkable emerges. The model doesn’t just learn to fill the blanks; it absorbs grammar, sentence structure, vocabulary, facts, and even flickers of reasoning, all as a byproduct of one task: Next Token Prediction, and it’s the engine behind GPT.
+
+It’s elegant and scalable. But it has a blind spot, one that only becomes visible once you ask a different question. That’s exactly where Google started digging next.
+
+Why is GPT called “unidirectional”?
+When GPT is trying to predict “mat,” it has never seen anything after “the.” It only knows what came before. It cannot look ahead; even though “ahead” doesn’t exist yet in this example, the mechanism itself is built to never peek forward, even during training on full sentences.
+
+This happens because of something called a causal attention mask. Picture a grid where each word can only “attend to,” that is, gather information from itself and the words before it.
+
+
+Every row shows what that word is allowed to see. Notice the pattern: nothing ever looks to its right. Future words stay hidden, always. This is why GPT is called a unidirectional model.
+
+So what’s wrong with that?
+
+Nothing, if your goal is text generation. When you’re writing the next word of a sentence, you genuinely shouldn’t know the future; that’s exactly the situation a writer is in. The mask isn’t a flaw here. It’s a feature.
+
+The problem only appears when your goal changes. BERT wasn’t trying to become a better text generator. It wanted to become a better language understanding model. And understanding language, it turns out, demands something completely different.
+
+Understanding Language Is Harder Than Generating It
+Consider two sentences: “I deposited money in the bank” and “The fisherman sat on the bank.” Same word. Two completely different meanings: a financial institution versus the edge of a river.
+
+If you’re reading left to right, the moment you hit the word “bank,” you genuinely don’t know which meaning applies yet. Sometimes the clue that resolves the ambiguity sits before the word. Sometimes it sits after. To truly understand language, a model needs access to context from both directions, not just the past.
+
+This is the gap GPT’s training objective could never close, no matter how much data or scale you threw at it.
+
+GPT and BERT Are Not Playing the Same Game
+
+Here’s a misconception worth cleaning up early, people often compare GPT and BERT as if they’re competing at the same task. They’re not.
+
+GPT asks: “What word comes next?”
+
+BERT asks: “What does every word actually mean, right here, in this sentence?”
+
+GPT optimizes for generation. BERT optimizes for representation. These are genuinely different problems with different goals.
+
+What Exactly Is a Representation?
+Say I show you the word Apple by itself. What does it mean? You can’t answer, there’s no context.
+
+Now: “Apple released the iPhone 17.” Suddenly, Apple is a company.
+
+Now: “Apple is rich in fiber.” Suddenly it’s a fruit.
+
+
+Humans effortlessly use surrounding words to resolve meaning. BERT wanted AI to do the same. Instead of storing fixed, context-free definitions for each word, BERT learns a representation, a vector (a list of numbers), that captures the word’s meaning, grammar, and relationships as they exist in that specific sentence.
+
+The richer these representations, the better the model performs on downstream tasks like question answering, sentiment analysis, and named entity recognition.
+
+Why One-Directional Representations Fall Short
+Picture GPT processing: “The bank is near the river.”
+
+When GPT reaches the word “bank,” it has only seen “The bank.” It hasn’t yet read “river.” So the internal representation it builds for “bank” at that exact moment is incomplete; it’s missing information that would resolve the ambiguity. By the end of the sentence, GPT does have more information overall, but the representation built at that word was frozen before the disambiguating context arrived.
+
+For many understanding-focused tasks, you’d rather have a representation of “bank” that has already absorbed context from both sides. Instead of left→word, BERT wanted Left <- word → right. Every word, fully understood, using its complete surroundings, not just its past.
+
+Why Not Just Delete the Attention Mask?
+This seems like the obvious fix. Instead of restricting attention to only past words, why not see every token, past and future?
+
+Every token attends to every token. Problem solved? Unfortunately, no. There’s a catch, and it’s a serious one.
+
+The cheating Problem
+Imagine training this way on “The cat sat on the mat.” You’re trying to teach the model to predict “mat” from context. But if there’s no mask at all, the token you’re trying to predict can simply attend to itself. The model sees the full sentence including the answer and is asked to predict… the answer, which is sitting right there in the input.
+
+The model doesn’t need to understand anything. It just copies. Training becomes meaningless. This failure mode is called information leakage, and it’s the exact reason full, unrestricted attention can’t be naively combined with a next-word-style prediction task.
+
+So although full bidirectional attention is exactly what we want, we need a fundamentally different training objective, one where the answer isn’t sitting in the input for the model to cheat from.
+
+BERT’s Core Idea: Hide the Answer
+This is the elegant trick at the heart of BERT. Instead of predicting the next word, BERT deletes a word from the middle of the sentence and asks the model to recover it.
+
+Original: The cat sat on the mat.
+
+Corrupted input given to the model: The car [MASK] on the mat.
+
+Now look closely: the correct answer, “sat,” no longer exists anywhere in the input. The [MASK] token is now completely free to look in every direction, left and right, without any risk of cheating, because the answer it’s trying to recover simply isn’t there to copy.
+
+This one small idea, hiding the answer and then asking the model to reconstruct it, is what unlocked genuine bidirectional understanding.
+
+
+Masked Language Modeling (MLM)
+This training strategy is called Masked Language Modeling, and it works like this: BERT randomly selects 15% of the tokens in a sentence. For each selected token:
+
+80% of the time, it’s replaced with the [MASK] token
+
+10% of the time, it’s replaced with a random, unrelated word
+
+10% of the time, it’s left unchanged
+
+So “The cat sat on the mat” might become “The cat [MASK] on the mat”, and BERT has to predict “sat” using information pulled from both directions at once.
+
+(The 10%-random and 10%-unchanged rules exist for a subtle reason: if the model only ever saw [MASK] during training, it would get confused at real-world use, since [MASK] never appears in actual text after training. Mixing in some noise keeps the model robust.)
+
+Unlike GPT, BERT isn’t generating text word by word. It’s reconstructing missing pieces of a sentence it can otherwise see in full. That’s why the original paper describes MLM as closer to an autoencoder-style objective: corrupt the input intentionally, then train the model to recover what’s missing.
+
+Why Bidirectional Attention Suddenly Works
+Because the answer has been physically removed from the input, the model can now safely use unrestricted self-attention. The [MASK] token attends to every surrounding word, and every surrounding word attends back to it. No causal mask required, no leakage possible.
+
+This gives BERT something GPT never had during pretraining: deep bidirectional representations. Every word is understood using both its past and its future context, simultaneously.
+
+A Second Training Task: Next Sentence Prediction (NSP)
+BERT didn’t stop at understanding words within a sentence; it also wanted to understand relationships between sentences. So alongside MLM, BERT was trained on a second task: Next Sentence Prediction.
+
+The model is given two sentences. Sometimes they’re genuinely consecutive:
+
+Sentence A: I went to the grocery store. Sentence B: I bought some milk. Label: YES, B follows A.
+
+And sometimes the second sentence is randomly paired in:
+
+Sentence A: I went to the grocery store. Sentence B: Mount Everest is the highest mountain. Label: NO, B does not follow A.
+
+The goal was to teach BERT how sentences relate to each other, which is useful for tasks like question answering, where you need to judge whether one piece of text logically follows another.
+
+Interestingly, later research (RoBERTa, in particular) showed that NSP wasn’t as essential as originally thought, but it was very much part of BERT’s original design and contributed to its early success.
+
+Pretraining vs. Fine-Tuning: Learn Once, Specialize Everywhere
+After being trained on MLM and NSP across massive amounts of text, BERT becomes a general-purpose language model, one that deeply understands grammar, context, and word relationships but hasn’t been taught any specific task yet. This stage is called pretraining.
+
+The second stage is fine-tuning. Say you want to build a sentiment analysis tool, a question-answering system, or a named entity recognizer. Instead of training a fresh model from scratch, which would require enormous amounts of labelled data and compute, you take the same pretrained BERT weights and continue training on a much smaller, task-specific labelled dataset.
+
+Every downstream model starts from the identical pretrained foundation, but after fine-tuning, each one specializes for its own job. This idea, pretrain once, fine-tune everywhere, became one of the single most influential paradigms in modern AI, and it’s the direct ancestor of how today’s large language models are adapted for specific products and tasks.
+
+Why BERT Changed NLP Forever
+Before BERT, most NLP systems fell into one of two camps: they either used pretrained word embeddings as static, frozen features (think Word2Vec, GloVe, or ELMo), or they fine-tuned left-to-right models like GPT.
+
+BERT fused the strengths of both approaches into one architecture. It introduced:
+
+Deep bidirectional representation, genuine understanding from both directions, not just the past.
+
+Masked Language Model: a training trick that made bidirectional attention possible without cheating
+
+End-to-end fine-tuning, one pretrained model, adaptable to dozens of different tasks.
+
+State-of-the-art results across major benchmarks like GLUE, SQuAD, and MultiNLI
+
+But the deeper impact wasn’t just the scoreboard. BERT changes the question researchers were even asking. Instead of “Can the model generate the next word? “The field started asking, “Does the model actually understand every word it reads?”
+
+That shift from generation to genuine representation learning is what makes BERT one of the most influential papers in the history of Natural Language Processing and why its fingerprints are still visible in how modern language models are built and evaluated today.
+
+That’s BERT, not a bigger model, just a better question about how language should be read. Every Monday, we’ll crack open one more paper like this, line by line, until the “obvious in hindsight” ideas stop feeling like magic. See you next Monday.
+
+
+1 Restack
+
